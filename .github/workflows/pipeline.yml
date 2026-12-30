@@ -26,6 +26,8 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - name: Lint
         run: ruff check . && cfn-lint template.yaml cross-account-role.yaml
+      - name: Web page matches the README
+        run: python scripts/build_site.py --check
       - name: Insecure code
         run: bandit -q -r src scripts evals
       - name: Vulnerable dependencies

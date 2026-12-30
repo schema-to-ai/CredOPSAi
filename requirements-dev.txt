@@ -1,6 +1,7 @@
 -r src/requirements.txt
 bandit>=1.9
 cfn-lint>=1.64
+markdown-it-py>=4,<5
 moto[dynamodb,s3]>=5.2
 pip-audit>=2.10
 pytest>=9

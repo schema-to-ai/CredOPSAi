@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CredOPSAi</title>
+<meta name="description" content="Ask for database access in plain English. Get a temporary Aurora PostgreSQL or MySQL login that removes itself.">
+<meta property="og:title" content="CredOPSAi">
+<meta property="og:description" content="Ask for database access in plain English. Get a temporary Aurora PostgreSQL or MySQL login that removes itself.">
+<meta property="og:url" content="https://schema-to-ai.github.io/CredOPSAi/">
+<style>
+:root { color-scheme: dark; --bg:#0a101d; --panel:#111a2c; --line:#24314a; --ink:#dfe7f3; --bright:#f6f9fe; --muted:#93a4bd; --orange:#ffa94d; --teal:#5fdccf; --violet:#a9b4ff; --rose:#ff8fa3; }
+* { box-sizing:border-box; }
+html { scroll-padding-top:1.5rem; background:var(--bg); }
+body { margin:0; color:var(--ink); font:16.5px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif; }
+.page { display:grid; grid-template-columns:210px minmax(0,1fr); gap:3.5rem; max-width:1320px; margin:0 auto; padding:3rem 2rem 6rem; }
+nav { position:sticky; top:3rem; align-self:start; font-size:.93rem; }
+nav ul { list-style:none; margin:0; padding:0; }
+nav a { display:block; padding:.42rem .8rem; border-radius:8px; color:var(--muted); text-decoration:none; }
+nav a:hover, nav a:focus-visible { color:var(--bright); background:var(--panel); }
+h1,h2,h3 { color:var(--bright); text-wrap:balance; }
+h1 { font-size:clamp(2.6rem,6vw,4rem); line-height:1.05; margin:0 0 1.2rem; color:var(--orange); }
+h1 + p { font-size:1.35rem; line-height:1.5; color:var(--bright); max-width:44ch; }
+h1 + p strong { font-weight:550; }
+h2 { font-size:1.95rem; line-height:1.25; margin:4.5rem 0 1rem; color:var(--orange); }
+h3 { font-size:1.28rem; line-height:1.35; margin:2.6rem 0 .6rem; color:var(--teal); }
+p,ul,ol,blockquote { max-width:74ch; }
+li { margin:.45rem 0; }
+strong { color:var(--bright); }
+a { color:var(--teal); text-underline-offset:3px; }
+blockquote { margin:1.8rem 0; padding:1rem 1.3rem; background:#2a2010; border:1px solid #6b4a17; border-radius:12px; color:#ffe2b8; }
+blockquote p { margin:0; } blockquote strong { color:#ffc676; }
+code { font:.87em ui-monospace,Menlo,Consolas,monospace; background:#1a2540; color:#c9d2ff; padding:.14em .4em; border-radius:5px; overflow-wrap:anywhere; }
+pre { background:#0d1526; border:1px solid var(--line); padding:1.1rem 1.3rem; border-radius:12px; overflow-x:auto; line-height:1.55; }
+pre code { background:none; padding:0; color:#d5deee; overflow-wrap:normal; }
+.k { color:var(--orange); } .v { color:#9be8b0; } .c { color:#8296b3; }
+pre.mermaid { background:var(--panel); text-align:center; color:var(--muted); }
+.diagram { margin:1.5rem 0; overflow-x:auto; border:1px solid var(--line); border-radius:18px; }
+.diagram svg { display:block; width:100%; min-width:900px; height:auto; }
+details { margin:1.2rem 0; } summary { cursor:pointer; color:var(--teal); font-weight:600; }
+details pre { white-space:pre-wrap; }
+.scroll { overflow-x:auto; margin:1.4rem 0; border:1px solid var(--line); border-radius:12px; background:var(--panel); }
+table { border-collapse:collapse; width:100%; font-size:.97rem; }
+th,td { text-align:left; vertical-align:top; padding:.75rem 1.1rem; }
+th { background:#1a2540; color:var(--violet); font-weight:650; }
+tr + tr td, tbody tr:first-child td { border-top:1px solid var(--line); }
+tbody tr:hover td { background:#152036; }
+td:first-child strong { color:var(--orange); white-space:nowrap; }
+td:first-child code { white-space:nowrap; }
+@media (max-width:900px) { .page { display:block; padding:1.5rem 1.1rem 4rem; } nav { position:static; margin-bottom:2rem; } nav ul { display:flex; flex-wrap:wrap; } }
+@media (max-width:600px) { td:first-child strong, td:first-child code { white-space:normal; } }
+</style>
+</head>
+<body>
+<div class="page">
+<nav aria-label="Sections"><ul>
+{{nav}}
+<li><a href="https://github.com/schema-to-ai/CredOPSAi">Code on GitHub</a></li>
+</ul></nav>
+<main>
+{{body}}</main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@13.0.0/dist/mermaid.min.js" integrity="sha384-TxQHtmX41zT7+Usuq2Lc2q3Scx8O5jnvSSzQp9Gc4i6ikEsihcZ8gi3eLehP3b5F" crossorigin="anonymous"></script>
+<script>mermaid.initialize({ startOnLoad: true, theme: "base", themeVariables: { darkMode: true, background: "#111a2c", primaryColor: "#1d2a47", primaryBorderColor: "#ffa94d", primaryTextColor: "#f6f9fe", secondaryColor: "#17323a", tertiaryColor: "#1a2540", lineColor: "#93a4bd", textColor: "#dfe7f3", edgeLabelBackground: "#111a2c", actorBkg: "#1d2a47", actorBorder: "#5fdccf", actorTextColor: "#f6f9fe", signalColor: "#ffa94d", signalTextColor: "#dfe7f3", actorLineColor: "#33435f", fontSize: "15px" } });</script>
+</body>
+</html>

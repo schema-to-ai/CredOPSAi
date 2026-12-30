@@ -3,6 +3,10 @@
 **Ask for database access in plain English. Get a temporary login in the chat, and never worry
 about removing it.**
 
+<!-- repo only -->
+**[Read this as a web page](https://schema-to-ai.github.io/CredOPSAi/)**
+<!-- /repo only -->
+
 CredOPSAi is an AI-powered access desk for **Aurora PostgreSQL** and **Aurora MySQL**. It gives
 people the database access they need, for as long as they need it, and takes it back automatically.
 
@@ -514,5 +518,6 @@ The private subnets need a NAT gateway so that the Lambda can reach AWS APIs.
 | `template.yaml` | AWS resources |
 | `cross-account-role.yaml` | Connect role for accounts that own clusters |
 | `scripts/chat.py` | Terminal client |
+| `scripts/build_site.py`, `docs/index.html` | Builds the web page from this README |
 
 AWS service icons are from the AWS Architecture Icons and belong to Amazon Web Services.
