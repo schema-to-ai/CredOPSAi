@@ -1,0 +1,53 @@
+# Copy to databases.yaml (gitignored), edit, then load with scripts/register_db.py.
+#
+# host must be the cluster's writer endpoint. Give each database its own group roles:
+# roles are shared by the whole cluster, so reusing one role for two databases would
+# open both. engine is aurora-postgresql or aurora-mysql. Set status to disabled to stop new requests.
+- name: orders-dev
+  description: Orders service, development
+  engine: aurora-postgresql
+  host: orders-dev.cluster-example.us-west-2.rds.amazonaws.com
+  port: 5432
+  dbname: orders
+  region: us-west-2
+  status: active
+  roles:
+    read_only: credopsai_orders_ro
+    read_write: credopsai_orders_rw
+
+- name: analytics
+  description: Reporting data for analysts
+  engine: aurora-postgresql
+  host: analytics.cluster-example.us-west-2.rds.amazonaws.com
+  port: 5432
+  dbname: analytics
+  region: us-west-2
+  status: active
+  roles:
+    read_only: credopsai_analytics_ro
+
+- name: billing-dev
+  description: Billing service, development
+  engine: aurora-mysql
+  host: billing-dev.cluster-example.us-west-2.rds.amazonaws.com
+  port: 3306
+  dbname: billing   # the MySQL schema
+  region: us-west-2
+  status: active
+  roles:
+    read_only: credopsai_billing_ro
+    read_write: credopsai_billing_rw
+
+# A cluster in another AWS account. Deploy cross-account-role.yaml there first, then put
+# its ConnectRoleArn output here.
+- name: inventory-dev
+  description: Inventory service, development (another AWS account)
+  engine: aurora-postgresql
+  host: inventory-dev.cluster-example.us-west-2.rds.amazonaws.com
+  port: 5432
+  dbname: inventory
+  region: us-west-2
+  status: active
+  connect_role_arn: arn:aws:iam::222222222222:role/credopsai-connect
+  roles:
+    read_only: credopsai_inventory_ro

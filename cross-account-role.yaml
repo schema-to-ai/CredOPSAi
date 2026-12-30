@@ -1,0 +1,47 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Deploy in each AWS account that owns Aurora clusters. Lets CredOPSAi, and nothing else in
+  its account, sign in to those clusters with IAM DB Auth.
+
+Parameters:
+  CredOpsAccountId:
+    Type: String
+    AllowedPattern: "[0-9]{12}"
+    Description: The account where CredOPSAi and Amazon Bedrock run
+  FunctionRoleArn:
+    Type: String
+    Description: FunctionRoleArn output of the CredOPSAi stack
+  BrokerDbUserArns:
+    Type: CommaDelimitedList
+    Description: One ARN per cluster, arn:aws:rds-db:REGION:THIS_ACCOUNT:dbuser:cluster-XXXX/credopsai_broker
+
+Resources:
+  ConnectRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: credopsai-connect
+      Description: Assumed by CredOPSAi to create and remove temporary database users
+      MaxSessionDuration: 3600
+      # The allow list: this account, and within it only CredOPSAi's Lambda role.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${CredOpsAccountId}:root"}
+            Action: sts:AssumeRole
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !Ref FunctionRoleArn
+      Policies:
+        - PolicyName: connect-as-broker
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: rds-db:connect
+                Resource: !Ref BrokerDbUserArns
+
+Outputs:
+  ConnectRoleArn:
+    Description: Add to ConnectRoleArns in the CredOPSAi stack, and to the metadata records
+    Value: !GetAtt ConnectRole.Arn

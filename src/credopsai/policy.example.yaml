@@ -1,0 +1,16 @@
+# Copy to policy.yaml and edit. policy.yaml is gitignored.
+#
+# Who may request what. Users must also be in one of the stack's AllowedGroups to use
+# CredOPSAi at all. A user gets the union of every rule that matches their groups.
+# `hours` is how long each login lasts; users can't choose. The longest match applies.
+# Database names refer to entries in the metadata table; see metadata/.
+rules:
+  - groups: [developers]
+    databases: [orders-dev, billing-dev]
+    access: [read_only, read_write]
+    hours: 8
+
+  - groups: [analysts, developers]
+    databases: [analytics]
+    access: [read_only]
+    hours: 24

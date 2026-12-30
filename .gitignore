@@ -1,0 +1,12 @@
+__pycache__/
+.venv/
+.aws-sam/
+samconfig.toml
+.env
+# Holds your real hostnames and group names
+src/credopsai/policy.yaml
+metadata/databases.yaml
+src/certs/*.pem
+.pytest_cache/
+.ruff_cache/
+eval-report.json

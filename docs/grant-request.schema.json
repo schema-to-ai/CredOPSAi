@@ -1,0 +1,35 @@
+{
+  "additionalProperties": false,
+  "description": "What the user confirmed: these three inputs, and nothing else.",
+  "properties": {
+    "database": {
+      "description": "Registered database name",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Database",
+      "type": "string"
+    },
+    "username": {
+      "description": "3-32 characters: lowercase letters, digits and underscores, starting with a letter, and not starting with pg_, mysql, rds or credopsai",
+      "pattern": "^[a-z][a-z0-9_]{2,31}$",
+      "title": "Username",
+      "type": "string"
+    },
+    "access": {
+      "description": "read_only or read_write",
+      "enum": [
+        "read_only",
+        "read_write"
+      ],
+      "title": "Access",
+      "type": "string"
+    }
+  },
+  "required": [
+    "database",
+    "username",
+    "access"
+  ],
+  "title": "GrantRequest",
+  "type": "object"
+}

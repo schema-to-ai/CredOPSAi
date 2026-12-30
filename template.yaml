@@ -1,0 +1,270 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: CredOPSAi - temporary Aurora PostgreSQL and MySQL logins, requested in plain language
+
+Parameters:
+  OidcIssuer:
+    Type: String
+    Description: Issuer URL of your identity provider
+  OidcAudience:
+    Type: String
+    Description: Client ID that ID tokens are issued for
+  GroupsClaim:
+    Type: String
+    Default: groups
+    Description: Token claim listing the user's groups (cognito:groups for Cognito)
+  AllowedGroups:
+    Type: String
+    Default: credopsai-users
+    AllowedPattern: ".*[^, ].*"
+    Description: Comma-separated groups allowed to use CredOPSAi at all
+  ModelId:
+    Type: String
+    Default: global.anthropic.claude-opus-5-6
+    Description: Bedrock inference profile ID of a Claude model
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Private subnets that can reach your databases and, through NAT, AWS APIs
+  SecurityGroupIds:
+    Type: List<AWS::EC2::SecurityGroup::Id>
+    Description: Security groups your databases accept connections from
+  BrokerDbUserArns:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: >-
+      Clusters in this account. One ARN each:
+      arn:aws:rds-db:REGION:ACCOUNT:dbuser:cluster-XXXX/credopsai_broker
+  ConnectRoleArns:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: >-
+      Clusters in other accounts. The ConnectRoleArn output of cross-account-role.yaml from
+      each of those accounts
+
+Conditions:
+  HasLocalClusters: !Not [!Equals [!Join ["", !Ref BrokerDbUserArns], ""]]
+  HasRemoteClusters: !Not [!Equals [!Join ["", !Ref ConnectRoleArns], ""]]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [x86_64]
+    CodeUri: src/
+    MemorySize: 512
+    Environment:
+      Variables:
+        GRANTS_TABLE: !Ref GrantsTable
+        DATABASES_TABLE: !Ref DatabasesTable
+        HANDOFF_BUCKET: !Ref HandoffBucket
+        GROUPS_CLAIM: !Ref GroupsClaim
+        ALLOWED_GROUPS: !Ref AllowedGroups
+
+Resources:
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Auth:
+        DefaultAuthorizer: Oidc
+        Authorizers:
+          Oidc:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Ref OidcIssuer
+              audience: [!Ref OidcAudience]
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 10
+        ThrottlingRateLimit: 5
+
+  GrantsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - {AttributeName: grant_id, AttributeType: S}
+        - {AttributeName: open, AttributeType: S}
+        - {AttributeName: expires_at, AttributeType: N}
+      KeySchema:
+        - {AttributeName: grant_id, KeyType: HASH}
+      GlobalSecondaryIndexes:
+        - IndexName: open-by-expiry
+          KeySchema:
+            - {AttributeName: open, KeyType: HASH}
+            - {AttributeName: expires_at, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+
+  # The metadata database: name, endpoint, port and roles of every database.
+  DatabasesTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - {AttributeName: name, AttributeType: S}
+      KeySchema:
+        - {AttributeName: name, KeyType: HASH}
+
+  HandoffKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      Description: Encrypts CredOPSAi logins while they wait to be downloaded
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action: kms:*
+            Resource: "*"
+
+  # Logins wait here for a minute or so. No versioning: a delete must really delete.
+  HandoffBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !GetAtt HandoffKey.Arn
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      LifecycleConfiguration:
+        Rules:
+          # Backstop. The sweeper normally deletes objects within minutes.
+          - {Id: Expire, Status: Enabled, ExpirationInDays: 1}
+
+  HandoffBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref HandoffBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt HandoffBucket.Arn, !Sub "${HandoffBucket.Arn}/*"]
+            Condition:
+              Bool: {"aws:SecureTransport": "false"}
+          # Presigned links are signed by the function, so nobody else can read objects.
+          - Sid: OnlyOurLinks
+            Effect: Deny
+            Principal: "*"
+            Action: s3:GetObject
+            Resource: !Sub ${HandoffBucket.Arn}/*
+            Condition:
+              ArnNotEquals: {"aws:PrincipalArn": !GetAtt CredOpsFunctionRole.Arn}
+          # S3 itself refuses links older than a minute, whatever expiry they claim.
+          - Sid: OneMinuteLinks
+            Effect: Deny
+            Principal: "*"
+            Action: s3:GetObject
+            Resource: !Sub ${HandoffBucket.Arn}/*
+            Condition:
+              NumericGreaterThan: {"s3:signatureAge": 60000}
+
+  # One function for everything: chat, creating logins, and scheduled cleanup.
+  CredOpsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: credopsai.handlers.main
+      Timeout: 240  # for cleanup; API Gateway stops waiting after 30 seconds
+      VpcConfig:
+        SubnetIds: !Ref SubnetIds
+        SecurityGroupIds: !Ref SecurityGroupIds
+      Environment:
+        Variables:
+          MODEL_ID: !Ref ModelId
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action: bedrock:InvokeModel
+              Resource:
+                - !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}
+                - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.*
+                - !Sub arn:${AWS::Partition}:bedrock:::foundation-model/anthropic.*
+            # Same account: sign IAM DB Auth tokens directly.
+            - !If
+              - HasLocalClusters
+              - Effect: Allow
+                Action: rds-db:connect
+                Resource: !Ref BrokerDbUserArns
+              - !Ref AWS::NoValue
+            # Other accounts: borrow each one's connect role, which signs the token.
+            - !If
+              - HasRemoteClusters
+              - Effect: Allow
+                Action: sts:AssumeRole
+                Resource: !Ref ConnectRoleArns
+              - !Ref AWS::NoValue
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+              Resource: !GetAtt DatabasesTable.Arn
+            - Effect: Allow
+              Action: [dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
+              Resource:
+                - !GetAtt GrantsTable.Arn
+                - !Sub ${GrantsTable.Arn}/index/open-by-expiry
+            - Effect: Allow
+              Action: [s3:PutObject, s3:GetObject, s3:DeleteObject]
+              Resource: !Sub ${HandoffBucket.Arn}/handoff/*
+            - Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt HandoffBucket.Arn
+            - Effect: Allow
+              Action: [kms:GenerateDataKey, kms:Decrypt]
+              Resource: !GetAtt HandoffKey.Arn
+      Events:
+        Chat:
+          Type: HttpApi
+          Properties: {ApiId: !Ref Api, Path: /chat, Method: POST}
+        Grants:
+          Type: HttpApi
+          Properties: {ApiId: !Ref Api, Path: /grants, Method: POST}
+        Every5Minutes:
+          Type: Schedule
+          Properties: {Schedule: rate(5 minutes)}
+
+  # Watch this alarm: it usually means expired logins could not be removed.
+  ErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: CredOPSAi failed, most likely while removing expired logins
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{Name: FunctionName, Value: !Ref CredOpsFunction}]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  ApiUrl:
+    Value: !Sub https://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+  GrantsTableName:
+    Value: !Ref GrantsTable
+  DatabasesTableName:
+    Value: !Ref DatabasesTable
+  FunctionRoleArn:
+    Description: Pass to cross-account-role.yaml
+    Value: !GetAtt CredOpsFunctionRole.Arn

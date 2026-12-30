@@ -1,0 +1,128 @@
+# checks + tests on both engines -> chatbot evaluation -> deploy. Each stage needs the one before it.
+#
+# The evaluation and deploy stages use AWS, so they run only on main, and only once
+# the repository variables described in the README are set.
+name: pipeline
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check . && cfn-lint template.yaml cross-account-role.yaml
+      - name: Insecure code
+        run: bandit -q -r src scripts evals
+      - name: Vulnerable dependencies
+        run: pip-audit -r src/requirements.txt
+      - name: Committed secrets
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact
+
+  tests-postgresql:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        postgres: ["14", "16", "17"]
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env: {POSTGRES_PASSWORD: test}
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/postgres
+
+  tests-mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env: {MYSQL_ROOT_PASSWORD: test}
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -ptest" --health-interval 2s --health-retries 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q tests/test_mysql.py
+        env:
+          TEST_MYSQL: 127.0.0.1:3306:test
+
+  evaluate-chatbot:
+    needs: [checks, tests-postgresql, tests-mysql]
+    if: github.ref == 'refs/heads/main' && vars.AWS_EVAL_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    environment: evaluation
+    permissions: {contents: read, id-token: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.12"}
+      - run: pip install -r src/requirements.txt
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_EVAL_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: python evals/run.py
+        env:
+          MODEL_ID: ${{ vars.MODEL_ID || 'global.anthropic.claude-opus-5-6' }}
+
+  # Require a reviewer on the `production` environment in the repository settings.
+  deploy:
+    needs: evaluate-chatbot
+    if: vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency: deploy
+    permissions: {contents: read, id-token: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.12"}
+      - run: pip install aws-sam-cli
+      - name: Add the private policy file and the RDS certificates
+        run: |
+          test -n "$POLICY_YAML"
+          printf '%s\n' "$POLICY_YAML" > src/credopsai/policy.yaml
+          curl -fsSo src/certs/global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+        env:
+          POLICY_YAML: ${{ secrets.POLICY_YAML }}
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: sam build
+      - name: Deploy
+        run: |
+          printf '%s\n' "$SAM_PARAMETERS" > /tmp/parameters.yaml
+          sam deploy --stack-name credopsai --resolve-s3 --capabilities CAPABILITY_IAM \
+            --no-confirm-changeset --no-fail-on-empty-changeset \
+            --parameter-overrides file:///tmp/parameters.yaml
+        env:
+          SAM_PARAMETERS: ${{ secrets.SAM_PARAMETERS }}
